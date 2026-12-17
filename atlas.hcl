@@ -1,7 +1,7 @@
 data "external_schema" "gorm" {
   program = [
     "go", "tool", "atlas-provider-gorm", "load",
-    "--path", "./models",
+    "--path", "./internal/models",
     "--dialect", "postgres",
   ]
 }
