@@ -9,7 +9,8 @@ import (
 )
 
 type Config struct {
-	HTTPAddr string
+	HTTPAddr     string
+	DATABASE_URL string
 }
 
 func Load() (Config, error) {
@@ -18,13 +19,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr: env("HTTP_ADDR", "127.0.0.1:8080"),
+		HTTPAddr:     strings.TrimSpace(os.Getenv("HTTP_ADDR")),
+		DATABASE_URL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 	}, nil
-}
-
-func env(key, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-		return value
-	}
-	return fallback
 }
