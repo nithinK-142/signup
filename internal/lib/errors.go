@@ -18,3 +18,8 @@ var (
 	ErrOTPResendLimited = errors.New("OTP delivery limit reached")
 	ErrOTPResendTooSoon = errors.New("OTP resend requested too soon")
 )
+
+var (
+	ErrOTPNotVerified  = errors.New("phone number has not been verified")
+	ErrPhoneRegistered = errors.New("phone number is already registered")
+)

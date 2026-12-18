@@ -27,6 +27,13 @@ type resendOTPInput struct {
 	RequestID string `json:"request_id"`
 }
 
+type registerInput struct {
+	RequestID string `json:"request_id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+}
+
 func NewRouter(authService *AuthService) http.Handler {
 	a := &api{auth: authService}
 	mux := http.NewServeMux()
@@ -49,6 +56,8 @@ func NewRouter(authService *AuthService) http.Handler {
 	mux.HandleFunc("POST /api/auth/otp/verify", a.verifyOTP)
 
 	mux.HandleFunc("POST /api/auth/otp/resend", a.resendOTP)
+
+	mux.HandleFunc("POST /api/auth/register", a.register)
 
 	return mux
 }
@@ -74,6 +83,36 @@ func (a *api) requestOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (a *api) register(w http.ResponseWriter, r *http.Request) {
+	var input registerInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+
+	result, err := a.auth.Register(
+		r.Context(),
+		strings.TrimSpace(input.RequestID),
+		input.Name,
+		input.Email,
+		input.Password,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidRequestID), errors.Is(err, ErrInvalidRegistration):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, lib.ErrOTPNotVerified):
+			writeError(w, http.StatusConflict, "phone number has not been verified")
+		case errors.Is(err, lib.ErrPhoneRegistered):
+			writeError(w, http.StatusConflict, "phone number is already registered")
+		default:
+			writeError(w, http.StatusInternalServerError, "could not register user")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, result)
 }
 
 func (a *api) resendOTP(w http.ResponseWriter, r *http.Request) {

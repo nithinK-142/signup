@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/mail"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/nithinK-142/signup/internal/database"
 	"github.com/nithinK-142/signup/internal/models"
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -22,19 +25,21 @@ const (
 )
 
 var (
-	ErrInvalidPhone      = errors.New("phone must be in E.164 format")
-	ErrOTPDeliveryFailed = errors.New("OTP delivery failed")
-	ErrInvalidRequestID  = errors.New("invalid OTP request ID")
-	ErrInvalidOTPCode    = errors.New("OTP must contain six digits")
-	phonePattern         = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
-	requestIDPattern     = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	otpCodePattern       = regexp.MustCompile(`^[0-9]{6}$`)
+	ErrInvalidPhone        = errors.New("phone must be in E.164 format")
+	ErrOTPDeliveryFailed   = errors.New("OTP delivery failed")
+	ErrInvalidRequestID    = errors.New("invalid OTP request ID")
+	ErrInvalidOTPCode      = errors.New("OTP must contain six digits")
+	ErrInvalidRegistration = errors.New("invalid registration details")
+	phonePattern           = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	requestIDPattern       = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	otpCodePattern         = regexp.MustCompile(`^[0-9]{6}$`)
 )
 
 type AuthService struct {
 	store     *database.Store
 	sent      *SentClient
 	otpPepper []byte
+	jwtSecret []byte
 }
 
 type OTPResult struct {
@@ -43,8 +48,8 @@ type OTPResult struct {
 	ExpiresAt     time.Time `json:"expires_at"`
 }
 
-func NewAuthService(store *database.Store, sent *SentClient, otpPepper string) *AuthService {
-	return &AuthService{store: store, sent: sent, otpPepper: []byte(otpPepper)}
+func NewAuthService(store *database.Store, sent *SentClient, otpPepper, jwtSecret string) *AuthService {
+	return &AuthService{store: store, sent: sent, otpPepper: []byte(otpPepper), jwtSecret: []byte(jwtSecret)}
 }
 
 func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPResult, error) {
@@ -79,6 +84,59 @@ func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPRe
 	}
 
 	return s.deliverOTP(ctx, otp, delivery, code)
+}
+
+type RegistrationResult struct {
+	AccessToken string      `json:"access_token"`
+	TokenType   string      `json:"token_type"`
+	ExpiresAt   time.Time   `json:"expires_at"`
+	User        models.User `json:"user"`
+}
+
+func (s *AuthService) Register(ctx context.Context, requestID, name, email, password string) (RegistrationResult, error) {
+	if !requestIDPattern.MatchString(requestID) {
+		return RegistrationResult{}, ErrInvalidRequestID
+	}
+
+	name = strings.TrimSpace(name)
+	email = strings.TrimSpace(email)
+	if name == "" || len(name) > 100 || len(password) < 8 || len(password) > 72 {
+		return RegistrationResult{}, ErrInvalidRegistration
+	}
+
+	var emailValue *string
+	if email != "" {
+		parsed, err := mail.ParseAddress(email)
+		if err != nil || parsed.Address != email || len(email) > 255 {
+			return RegistrationResult{}, ErrInvalidRegistration
+		}
+		emailValue = &email
+	}
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return RegistrationResult{}, err
+	}
+	hash := string(passwordHash)
+	user, err := s.store.RegisterUser(ctx, requestID, models.User{
+		Name:         name,
+		Email:        emailValue,
+		PasswordHash: &hash,
+	})
+	if err != nil {
+		return RegistrationResult{}, err
+	}
+
+	token, expiresAt, err := signAccessToken(s.jwtSecret, user.UserID)
+	if err != nil {
+		return RegistrationResult{}, err
+	}
+	return RegistrationResult{
+		AccessToken: token,
+		TokenType:   "Bearer",
+		ExpiresAt:   expiresAt,
+		User:        user,
+	}, nil
 }
 
 func (s *AuthService) ResendOTP(ctx context.Context, requestID string) (OTPResult, error) {

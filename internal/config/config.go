@@ -14,6 +14,7 @@ type Config struct {
 	OTPPepper      string
 	SentAPIKey     string
 	SentTemplateID string
+	JWTSecret      string
 }
 
 func Load() (Config, error) {
@@ -27,5 +28,6 @@ func Load() (Config, error) {
 		OTPPepper:      strings.TrimSpace(os.Getenv("OTP_PEPPER")),
 		SentAPIKey:     strings.TrimSpace(os.Getenv("SENT_API_KEY")),
 		SentTemplateID: strings.TrimSpace(os.Getenv("SENT_OTP_TEMPLATE_ID")),
+		JWTSecret:      strings.TrimSpace(os.Getenv("JWT_SECRET")),
 	}, nil
 }

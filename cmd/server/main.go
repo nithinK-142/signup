@@ -40,7 +40,7 @@ func main() {
 	defer store.Close()
 
 	sender := server.NewSentClient(cfg.SentAPIKey, cfg.SentTemplateID)
-	authService := server.NewAuthService(store, sender, cfg.OTPPepper)
+	authService := server.NewAuthService(store, sender, cfg.OTPPepper, cfg.JWTSecret)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
