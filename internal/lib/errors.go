@@ -22,4 +22,5 @@ var (
 var (
 	ErrOTPNotVerified  = errors.New("phone number has not been verified")
 	ErrPhoneRegistered = errors.New("phone number is already registered")
+	ErrUserNotFound    = errors.New("user not found")
 )

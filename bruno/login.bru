@@ -1,0 +1,29 @@
+meta {
+  name: Login
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  content-type: application/json
+}
+
+body:json {
+  {
+    "phone_number": "{{phoneNumber}}",
+    "password": "replace-with-a-password"
+  }
+}
+
+script:post-response {
+  const response = res.getBody();
+  if (res.getStatus() === 200 && response.access_token) {
+    bru.setVar("accessToken", response.access_token);
+  }
+}

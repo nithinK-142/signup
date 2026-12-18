@@ -34,6 +34,11 @@ type registerInput struct {
 	Password  string `json:"password"`
 }
 
+type loginInput struct {
+	PhoneNumber string `json:"phone_number"`
+	Password    string `json:"password"`
+}
+
 func NewRouter(authService *AuthService) http.Handler {
 	a := &api{auth: authService}
 	mux := http.NewServeMux()
@@ -58,6 +63,8 @@ func NewRouter(authService *AuthService) http.Handler {
 	mux.HandleFunc("POST /api/auth/otp/resend", a.resendOTP)
 
 	mux.HandleFunc("POST /api/auth/register", a.register)
+
+	mux.HandleFunc("POST /api/auth/login", a.login)
 
 	return mux
 }
@@ -113,6 +120,25 @@ func (a *api) register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, result)
+}
+
+func (a *api) login(w http.ResponseWriter, r *http.Request) {
+	var input loginInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+
+	result, err := a.auth.Login(r.Context(), strings.TrimSpace(input.PhoneNumber), input.Password)
+	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			writeError(w, http.StatusUnauthorized, "invalid phone number or password")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "could not log in")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *api) resendOTP(w http.ResponseWriter, r *http.Request) {

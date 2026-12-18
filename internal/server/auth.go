@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nithinK-142/signup/internal/database"
+	"github.com/nithinK-142/signup/internal/lib"
 	"github.com/nithinK-142/signup/internal/models"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -30,6 +31,7 @@ var (
 	ErrInvalidRequestID    = errors.New("invalid OTP request ID")
 	ErrInvalidOTPCode      = errors.New("OTP must contain six digits")
 	ErrInvalidRegistration = errors.New("invalid registration details")
+	ErrInvalidCredentials  = errors.New("invalid phone number or password")
 	phonePattern           = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 	requestIDPattern       = regexp.MustCompile(`^[a-f0-9]{32}$`)
 	otpCodePattern         = regexp.MustCompile(`^[0-9]{6}$`)
@@ -91,6 +93,42 @@ type RegistrationResult struct {
 	TokenType   string      `json:"token_type"`
 	ExpiresAt   time.Time   `json:"expires_at"`
 	User        models.User `json:"user"`
+}
+
+type LoginResult struct {
+	AccessToken string      `json:"access_token"`
+	TokenType   string      `json:"token_type"`
+	ExpiresAt   time.Time   `json:"expires_at"`
+	User        models.User `json:"user"`
+}
+
+func (s *AuthService) Login(ctx context.Context, phoneNumber, password string) (LoginResult, error) {
+	if !phonePattern.MatchString(phoneNumber) || password == "" || len(password) > 72 {
+		return LoginResult{}, ErrInvalidCredentials
+	}
+
+	user, err := s.store.GetUserByPhoneNumber(ctx, phoneNumber)
+	if err != nil {
+		if errors.Is(err, lib.ErrUserNotFound) {
+			return LoginResult{}, ErrInvalidCredentials
+		}
+		return LoginResult{}, err
+	}
+	if user.PasswordHash == nil || bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(password)) != nil {
+		return LoginResult{}, ErrInvalidCredentials
+	}
+
+	token, expiresAt, err := signAccessToken(s.jwtSecret, user.UserID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+
+	return LoginResult{
+		AccessToken: token,
+		TokenType:   "Bearer",
+		ExpiresAt:   expiresAt,
+		User:        user,
+	}, nil
 }
 
 func (s *AuthService) Register(ctx context.Context, requestID, name, email, password string) (RegistrationResult, error) {

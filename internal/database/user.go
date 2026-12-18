@@ -52,3 +52,21 @@ func (s *Store) RegisterUser(ctx context.Context, requestID string, user models.
 
 	return user, nil
 }
+
+func (s *Store) GetUserByPhoneNumber(ctx context.Context, phoneNumber string) (models.User, error) {
+	var user models.User
+	err := s.pool.QueryRow(ctx, `
+		SELECT user_id::text, phone_number, email, name, password_hash,
+		       phone_verified, created_at, updated_at
+		FROM users
+		WHERE phone_number = $1 AND phone_verified = true
+	`, phoneNumber).Scan(
+		&user.UserID, &user.PhoneNumber, &user.Email, &user.Name,
+		&user.PasswordHash, &user.PhoneVerified, &user.CreatedAt, &user.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.User{}, lib.ErrUserNotFound
+	}
+
+	return user, err
+}
