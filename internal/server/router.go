@@ -3,9 +3,11 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/nithinK-142/signup/internal/database"
 )
 
-func NewRouter() http.Handler {
+func NewRouter(store *database.Store) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -14,8 +16,13 @@ func NewRouter() http.Handler {
 	})
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := store.Ping(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+
 	return mux
 }
 

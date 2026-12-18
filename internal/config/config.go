@@ -9,8 +9,8 @@ import (
 )
 
 type Config struct {
-	HTTPAddr     string
-	DATABASE_URL string
+	HTTPAddr    string
+	DatabaseURL string
 }
 
 func Load() (Config, error) {
@@ -19,7 +19,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr:     strings.TrimSpace(os.Getenv("HTTP_ADDR")),
-		DATABASE_URL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		HTTPAddr:    strings.TrimSpace(os.Getenv("HTTP_ADDR")),
+		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 	}, nil
 }

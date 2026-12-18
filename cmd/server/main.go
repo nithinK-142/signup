@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nithinK-142/signup/internal/config"
+	"github.com/nithinK-142/signup/internal/database"
 	"github.com/nithinK-142/signup/internal/logging"
 	"github.com/nithinK-142/signup/internal/server"
 	"go.uber.org/zap"
@@ -30,9 +31,17 @@ func main() {
 	}
 	defer func() { _ = logger.Sync() }()
 
+	connectCtx, cancelConnect := context.WithTimeout(context.Background(), 10*time.Second)
+	store, err := database.OpenStore(connectCtx, cfg.DatabaseURL)
+	cancelConnect()
+	if err != nil {
+		logger.Fatal("connect database", zap.Error(err))
+	}
+	defer store.Close()
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           logging.Middleware(logger)(server.NewRouter()),
+		Handler:           logging.Middleware(logger)(server.NewRouter(store)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
