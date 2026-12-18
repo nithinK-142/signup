@@ -13,3 +13,8 @@ var (
 	ErrOTPInvalid          = errors.New("invalid OTP")
 	ErrOTPAttemptsExceeded = errors.New("OTP verification attempts exceeded")
 )
+
+var (
+	ErrOTPResendLimited = errors.New("OTP delivery limit reached")
+	ErrOTPResendTooSoon = errors.New("OTP resend requested too soon")
+)

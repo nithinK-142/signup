@@ -23,6 +23,10 @@ type verifyOTPInput struct {
 	Code      string `json:"code"`
 }
 
+type resendOTPInput struct {
+	RequestID string `json:"request_id"`
+}
+
 func NewRouter(authService *AuthService) http.Handler {
 	a := &api{auth: authService}
 	mux := http.NewServeMux()
@@ -43,6 +47,8 @@ func NewRouter(authService *AuthService) http.Handler {
 	mux.HandleFunc("POST /api/auth/otp/request", a.requestOTP)
 
 	mux.HandleFunc("POST /api/auth/otp/verify", a.verifyOTP)
+
+	mux.HandleFunc("POST /api/auth/otp/resend", a.resendOTP)
 
 	return mux
 }
@@ -67,6 +73,36 @@ func (a *api) requestOTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (a *api) resendOTP(w http.ResponseWriter, r *http.Request) {
+	var input resendOTPInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+
+	result, err := a.auth.ResendOTP(r.Context(), strings.TrimSpace(input.RequestID))
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidRequestID):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, lib.ErrOTPNotFound):
+			writeError(w, http.StatusNotFound, "OTP request not found")
+		case errors.Is(err, lib.ErrOTPResendTooSoon):
+			writeError(w, http.StatusTooManyRequests, "wait before requesting another OTP")
+		case errors.Is(err, lib.ErrOTPResendLimited):
+			writeError(w, http.StatusTooManyRequests, "OTP delivery limit reached")
+		case errors.Is(err, lib.ErrOTPUnavailable):
+			writeError(w, http.StatusConflict, "OTP request is unavailable")
+		case errors.Is(err, ErrOTPDeliveryFailed):
+			writeError(w, http.StatusBadGateway, "could not send OTP")
+		default:
+			writeError(w, http.StatusInternalServerError, "could not resend OTP")
+		}
+		return
+	}
+
 	writeJSON(w, http.StatusAccepted, result)
 }
 

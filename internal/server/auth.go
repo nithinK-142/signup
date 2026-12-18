@@ -77,7 +77,36 @@ func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPRe
 		_ = s.store.FailOTP(ctx, otp.RequestID)
 		return OTPResult{}, err
 	}
-	messageID, err := s.sent.SendOTP(ctx, delivery.OTPDeliveriesID, phoneNumber, code)
+
+	return s.deliverOTP(ctx, otp, delivery, code)
+}
+
+func (s *AuthService) ResendOTP(ctx context.Context, requestID string) (OTPResult, error) {
+	if !requestIDPattern.MatchString(requestID) {
+		return OTPResult{}, ErrInvalidRequestID
+	}
+
+	phoneNumber, err := s.store.GetOTPPhoneNumber(ctx, requestID)
+	if err != nil {
+		return OTPResult{}, err
+	}
+	code, err := generateOTP()
+	if err != nil {
+		return OTPResult{}, err
+	}
+
+	expiresAt := time.Now().Add(otpLifetime)
+	hash := hashOTP(s.otpPepper, requestID, phoneNumber, code)
+	otp, delivery, err := s.store.ResendOTP(ctx, requestID, hash, expiresAt)
+	if err != nil {
+		return OTPResult{}, err
+	}
+
+	return s.deliverOTP(ctx, otp, delivery, code)
+}
+
+func (s *AuthService) deliverOTP(ctx context.Context, otp models.OTP, delivery models.OTPDelivery, code string) (OTPResult, error) {
+	messageID, err := s.sent.SendOTP(ctx, delivery.OTPDeliveriesID, otp.PhoneNumber, code)
 	if err != nil {
 		_ = s.store.FailDelivery(ctx, delivery.OTPDeliveriesID)
 		_ = s.store.FailOTP(ctx, otp.RequestID)
@@ -89,7 +118,7 @@ func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPRe
 		return OTPResult{}, err
 	}
 
-	return OTPResult{RequestID: requestID, SentMessageID: messageID, ExpiresAt: expiresAt}, nil
+	return OTPResult{RequestID: otp.RequestID, SentMessageID: messageID, ExpiresAt: otp.ExpiresAt}, nil
 }
 
 func (s *AuthService) VerifyOTP(ctx context.Context, requestID, code string) error {
