@@ -39,10 +39,16 @@ func main() {
 	}
 	defer store.Close()
 
+	sender := server.NewSentClient(cfg.SentAPIKey, cfg.SentTemplateID)
+	authService := server.NewAuthService(store, sender, cfg.OTPPepper)
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           logging.Middleware(logger)(server.NewRouter(store)),
+		Handler:           logging.Middleware(logger)(server.NewRouter(authService)),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

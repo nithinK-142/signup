@@ -1,0 +1,30 @@
+meta {
+  name: Request OTP
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/auth/otp/request
+  body: json
+  auth: none
+}
+
+headers {
+  content-type: application/json
+}
+
+body:json {
+  {
+  //   "phone_number": "{{phoneNumber}}"
+    "phone_number": "+917892282185"
+  }
+}
+
+script:post-response {
+  const response = res.getBody();
+  if (res.getStatus() === 202 && response.request_id && response.sent_message_id) {
+    bru.setVar("requestId", response.request_id);
+    bru.setVar("sentMessageId", response.sent_message_id);
+  }
+}

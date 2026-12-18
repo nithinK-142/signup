@@ -9,8 +9,11 @@ import (
 )
 
 type Config struct {
-	HTTPAddr    string
-	DatabaseURL string
+	HTTPAddr       string
+	DatabaseURL    string
+	OTPPepper      string
+	SentAPIKey     string
+	SentTemplateID string
 }
 
 func Load() (Config, error) {
@@ -19,7 +22,10 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr:    strings.TrimSpace(os.Getenv("HTTP_ADDR")),
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		HTTPAddr:       strings.TrimSpace(os.Getenv("HTTP_ADDR")),
+		DatabaseURL:    strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		OTPPepper:      strings.TrimSpace(os.Getenv("OTP_PEPPER")),
+		SentAPIKey:     strings.TrimSpace(os.Getenv("SENT_API_KEY")),
+		SentTemplateID: strings.TrimSpace(os.Getenv("SENT_OTP_TEMPLATE_ID")),
 	}, nil
 }
