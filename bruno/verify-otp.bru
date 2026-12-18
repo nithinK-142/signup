@@ -1,0 +1,22 @@
+meta {
+  name: Verify OTP
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/auth/otp/verify
+  body: json
+  auth: none
+}
+
+headers {
+  content-type: application/json
+}
+
+body:json {
+  {
+    "request_id": "{{requestId}}",
+    "code": "{{otpCode}}"
+  }
+}

@@ -16,12 +16,19 @@ import (
 	"github.com/nithinK-142/signup/internal/models"
 )
 
-const otpLifetime = 5 * time.Minute
+const (
+	otpLifetime    = 5 * time.Minute
+	maxOTPAttempts = 5
+)
 
 var (
 	ErrInvalidPhone      = errors.New("phone must be in E.164 format")
 	ErrOTPDeliveryFailed = errors.New("OTP delivery failed")
+	ErrInvalidRequestID  = errors.New("invalid OTP request ID")
+	ErrInvalidOTPCode    = errors.New("OTP must contain six digits")
 	phonePattern         = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	requestIDPattern     = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	otpCodePattern       = regexp.MustCompile(`^[0-9]{6}$`)
 )
 
 type AuthService struct {
@@ -83,6 +90,23 @@ func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPRe
 	}
 
 	return OTPResult{RequestID: requestID, SentMessageID: messageID, ExpiresAt: expiresAt}, nil
+}
+
+func (s *AuthService) VerifyOTP(ctx context.Context, requestID, code string) error {
+	if !requestIDPattern.MatchString(requestID) {
+		return ErrInvalidRequestID
+	}
+	if !otpCodePattern.MatchString(code) {
+		return ErrInvalidOTPCode
+	}
+
+	phoneNumber, err := s.store.GetOTPPhoneNumber(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	hash := hashOTP(s.otpPepper, requestID, phoneNumber, code)
+	return s.store.VerifyOTP(ctx, requestID, hash, maxOTPAttempts)
 }
 
 func generateOTP() (string, error) {

@@ -2,6 +2,11 @@ package database
 
 import (
 	"context"
+	"crypto/hmac"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/nithinK-142/signup/internal/lib"
 	"github.com/nithinK-142/signup/internal/models"
@@ -62,4 +67,94 @@ func (s *Store) FailOTP(ctx context.Context, requestID string) error {
 		WHERE request_id = $1 AND status = $3
 	`, requestID, models.OTPStatusFailed, models.OTPStatusPending)
 	return err
+}
+
+func (s *Store) GetOTPPhoneNumber(ctx context.Context, requestID string) (string, error) {
+	var phoneNumber string
+	err := s.pool.QueryRow(ctx, `
+		SELECT phone_number FROM otp WHERE request_id = $1
+	`, requestID).Scan(&phoneNumber)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", lib.ErrOTPNotFound
+	}
+	return phoneNumber, err
+}
+
+func (s *Store) VerifyOTP(ctx context.Context, requestID string, hash []byte, maxAttempts int) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var storedHash []byte
+	var status models.OTPStatus
+	var expiresAt time.Time
+	var attempts int
+	err = tx.QueryRow(ctx, `
+		SELECT otp_hash, status, expires_at, attempts
+		FROM otp WHERE request_id = $1 FOR UPDATE
+	`, requestID).Scan(&storedHash, &status, &expiresAt, &attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return lib.ErrOTPNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != models.OTPStatusPending {
+		return lib.ErrOTPUnavailable
+	}
+	if !expiresAt.After(time.Now()) {
+		if _, err := tx.Exec(ctx, `
+			UPDATE otp SET status = $2, updated_at = now()
+			WHERE request_id = $1
+		`, requestID, models.OTPStatusFailed); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		return lib.ErrOTPUnavailable
+	}
+	if attempts >= maxAttempts {
+		if _, err := tx.Exec(ctx, `
+			UPDATE otp SET status = $2, updated_at = now()
+			WHERE request_id = $1
+		`, requestID, models.OTPStatusFailed); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		return lib.ErrOTPAttemptsExceeded
+	}
+
+	if !hmac.Equal(storedHash, hash) {
+		attempts++
+		updatedStatus := models.OTPStatusPending
+		if attempts >= maxAttempts {
+			updatedStatus = models.OTPStatusFailed
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE otp SET attempts = $2, status = $3, updated_at = now()
+			WHERE request_id = $1
+		`, requestID, attempts, updatedStatus); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		if updatedStatus == models.OTPStatusFailed {
+			return lib.ErrOTPAttemptsExceeded
+		}
+		return lib.ErrOTPInvalid
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE otp SET status = $2, updated_at = now()
+		WHERE request_id = $1
+	`, requestID, models.OTPStatusVerified); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

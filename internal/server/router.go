@@ -18,6 +18,11 @@ type requestOTPInput struct {
 	PhoneNumber string `json:"phone_number"`
 }
 
+type verifyOTPInput struct {
+	RequestID string `json:"request_id"`
+	Code      string `json:"code"`
+}
+
 func NewRouter(authService *AuthService) http.Handler {
 	a := &api{auth: authService}
 	mux := http.NewServeMux()
@@ -36,6 +41,8 @@ func NewRouter(authService *AuthService) http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/auth/otp/request", a.requestOTP)
+
+	mux.HandleFunc("POST /api/auth/otp/verify", a.verifyOTP)
 
 	return mux
 }
@@ -61,6 +68,34 @@ func (a *api) requestOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (a *api) verifyOTP(w http.ResponseWriter, r *http.Request) {
+	var input verifyOTPInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+
+	err := a.auth.VerifyOTP(r.Context(), strings.TrimSpace(input.RequestID), strings.TrimSpace(input.Code))
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidRequestID), errors.Is(err, ErrInvalidOTPCode):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, lib.ErrOTPNotFound):
+			writeError(w, http.StatusNotFound, "OTP request not found")
+		case errors.Is(err, lib.ErrOTPInvalid):
+			writeError(w, http.StatusBadRequest, "invalid OTP")
+		case errors.Is(err, lib.ErrOTPAttemptsExceeded):
+			writeError(w, http.StatusTooManyRequests, "OTP verification attempts exceeded")
+		case errors.Is(err, lib.ErrOTPUnavailable):
+			writeError(w, http.StatusConflict, "OTP request is unavailable")
+		default:
+			writeError(w, http.StatusInternalServerError, "could not verify OTP")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"verified": true})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
