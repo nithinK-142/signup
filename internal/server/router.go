@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -66,6 +67,8 @@ func NewRouter(authService *AuthService) http.Handler {
 
 	mux.HandleFunc("POST /api/auth/login", a.login)
 
+	mux.Handle("GET /api/user/me", a.authenticate(http.HandlerFunc(a.getProfile)))
+
 	return mux
 }
 
@@ -90,6 +93,50 @@ func (a *api) requestOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, result)
+}
+
+type contextKey string
+
+const userIDContextKey contextKey = "user_id"
+
+func (a *api) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const prefix = "Bearer "
+		header := r.Header.Get("Authorization")
+		if !strings.HasPrefix(header, prefix) {
+			writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+			return
+		}
+
+		userID, err := parseAccessToken(a.auth.jwtSecret, strings.TrimSpace(strings.TrimPrefix(header, prefix)))
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), userIDContextKey, userID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (a *api) getProfile(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(userIDContextKey).(string)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+		return
+	}
+
+	user, err := a.auth.store.GetUser(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, lib.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "user not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "could not retrieve profile")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, user)
 }
 
 func (a *api) register(w http.ResponseWriter, r *http.Request) {
