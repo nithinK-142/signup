@@ -20,11 +20,16 @@ import (
 const webhookTolerance = 5 * time.Minute
 
 type sentWebhookEvent struct {
-	Event   string `json:"event"`
-	Payload struct {
+	Field     string `json:"field"`
+	Event     string `json:"event"`
+	Timestamp string `json:"timestamp"`
+	Payload   struct {
 		MessageID     string `json:"message_id"`
 		MessageStatus string `json:"message_status"`
 		UpdatedAt     string `json:"updated_at"`
+		Channel       string `json:"channel"`
+		FailureCode   string `json:"reason_code"`
+		FailureReason string `json:"reason"`
 	} `json:"payload"`
 }
 
@@ -38,12 +43,14 @@ func WebhookHandler(store *database.Store, secret string) http.HandlerFunc {
 		webhookID := r.Header.Get("webhook-id")
 		timestamp := r.Header.Get("webhook-timestamp")
 		signature := r.Header.Get("webhook-signature")
+		eventID := webhookID
 		if webhookID == "" {
 			webhookID = r.Header.Get("X-Webhook-ID")
+			eventID = r.Header.Get("X-Webhook-Event-ID")
 			timestamp = r.Header.Get("X-Webhook-Timestamp")
 			signature = r.Header.Get("X-Webhook-Signature")
 		}
-		if webhookID == "" || timestamp == "" || signature == "" {
+		if webhookID == "" || eventID == "" || timestamp == "" || signature == "" {
 			lib.WriteError(w, http.StatusBadRequest, "missing signature headers")
 			return
 		}
@@ -66,30 +73,49 @@ func WebhookHandler(store *database.Store, secret string) http.HandlerFunc {
 			return
 		}
 
-		status, ok := sentDeliveryStatus(event.Payload.MessageStatus)
-		if !ok || event.Payload.MessageID == "" {
-			lib.WriteJSON(w, http.StatusOK, map[string]bool{"received": true})
+		if event.Field != "" && event.Field != "message" && event.Field != "messages" {
+			acknowledgeWebhook(w)
 			return
 		}
 
-		deliveredAt := time.Now()
-		if event.Payload.UpdatedAt != "" {
-			if parsed, err := time.Parse(time.RFC3339Nano, event.Payload.UpdatedAt); err == nil {
-				deliveredAt = parsed
-			}
+		eventName := event.Event
+		if eventName == "" {
+			eventName = r.Header.Get("X-Webhook-Event-Type")
+		}
+		status, ok := sentDeliveryStatus(eventName, event.Payload.MessageStatus)
+		if !ok || event.Payload.MessageID == "" {
+			acknowledgeWebhook(w)
+			return
 		}
 
-		if err := store.UpdateDelivery(r.Context(), event.Payload.MessageID, status, deliveredAt); err != nil {
+		if eventName == "" {
+			eventName = "message." + strings.ToLower(event.Payload.MessageStatus)
+		}
+
+		err = store.UpdateDelivery(r.Context(), event.Payload.MessageID, database.DeliveryUpdate{
+			EventID:       eventID,
+			Event:         eventName,
+			Channel:       event.Payload.Channel,
+			Status:        status,
+			FailureCode:   event.Payload.FailureCode,
+			FailureReason: event.Payload.FailureReason,
+			OccurredAt:    webhookEventTime(event.Payload.UpdatedAt, event.Timestamp),
+		})
+		if err != nil {
 			if errors.Is(err, lib.ErrDeliveryNotFound) {
-				lib.WriteJSON(w, http.StatusOK, map[string]bool{"received": true})
+				acknowledgeWebhook(w)
 				return
 			}
 			lib.WriteError(w, http.StatusInternalServerError, "could not update delivery")
 			return
 		}
 
-		lib.WriteJSON(w, http.StatusOK, map[string]bool{"received": true})
+		acknowledgeWebhook(w)
 	}
+}
+
+func acknowledgeWebhook(w http.ResponseWriter) {
+	lib.WriteJSON(w, http.StatusOK, map[string]bool{"received": true})
 }
 
 func verifySentSignature(secret, webhookID, timestamp, signatures string, body []byte, now time.Time) bool {
@@ -133,7 +159,16 @@ func verifySentSignature(secret, webhookID, timestamp, signatures string, body [
 	return false
 }
 
-func sentDeliveryStatus(status string) (models.OTPDeliveryStatus, bool) {
+func sentDeliveryStatus(event, status string) (models.OTPDeliveryStatus, bool) {
+	switch strings.ToLower(event) {
+	case "message.sent":
+		return models.OTPDeliverySent, true
+	case "message.delivered", "message.read":
+		return models.OTPDeliveryDelivered, true
+	case "message.failed", "message.cancelled", "message.filtered", "message.blocked":
+		return models.OTPDeliveryFailed, true
+	}
+
 	switch strings.ToUpper(status) {
 	case "SENT":
 		return models.OTPDeliverySent, true
@@ -144,4 +179,16 @@ func sentDeliveryStatus(status string) (models.OTPDeliveryStatus, bool) {
 	default:
 		return "", false
 	}
+}
+
+func webhookEventTime(updatedAt, timestamp string) time.Time {
+	for _, value := range []string{updatedAt, timestamp} {
+		if value == "" {
+			continue
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+			return parsed
+		}
+	}
+	return time.Now().UTC()
 }

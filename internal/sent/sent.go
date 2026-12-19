@@ -26,8 +26,7 @@ func (c *SentClient) SendOTP(ctx context.Context, idempotencyKey, phone, code st
 	defer cancel()
 
 	response, err := c.client.Messages.Send(ctx, sentdm.MessageSendParams{
-		Channel: []string{"sms"},
-		To:      []string{phone},
+		To: []string{phone},
 		Template: sentdm.TemplateRefParam{
 			ID: sentdm.String(c.templateID),
 			Parameters: map[string]string{
