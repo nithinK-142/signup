@@ -25,7 +25,7 @@ func (s *Store) SetDeliveryMessage(ctx context.Context, deliveryID, messageID st
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE otp_deliveries
 		SET sent_message_id = $2, delivery_status = $3
-		WHERE otp_deliveries_id::text = $1 AND delivery_status = $4
+		WHERE otp_deliveries_id = $1::uuid AND delivery_status = $4
 	`, deliveryID, messageID, models.OTPDeliverySent, models.OTPDeliveryPending)
 	if err != nil {
 		return err
@@ -39,7 +39,7 @@ func (s *Store) SetDeliveryMessage(ctx context.Context, deliveryID, messageID st
 func (s *Store) FailDelivery(ctx context.Context, deliveryID string) error {
 	_, err := s.pool.Exec(ctx, `
 		UPDATE otp_deliveries SET delivery_status = $2
-		WHERE otp_deliveries_id::text = $1 AND delivery_status = $3
+		WHERE otp_deliveries_id = $1::uuid AND delivery_status = $3
 	`, deliveryID, models.OTPDeliveryFailed, models.OTPDeliveryPending)
 	return err
 }

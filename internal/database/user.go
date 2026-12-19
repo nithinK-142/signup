@@ -76,7 +76,7 @@ func (s *Store) GetUser(ctx context.Context, userID string) (models.User, error)
 	err := s.pool.QueryRow(ctx, `
 		SELECT user_id::text, phone_number, email, name,
 		       phone_verified, created_at, updated_at
-		FROM users WHERE user_id::text = $1
+		FROM users WHERE user_id = $1::uuid
 	`, userID).Scan(
 		&user.UserID, &user.PhoneNumber, &user.Email, &user.Name,
 		&user.PhoneVerified, &user.CreatedAt, &user.UpdatedAt,
