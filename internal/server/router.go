@@ -51,10 +51,10 @@ func NewRouter(authService *AuthService) http.Handler {
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if err := authService.store.Ping(r.Context()); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			lib.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		lib.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
 	mux.HandleFunc("POST /api/auth/otp/request", a.requestOTP)
@@ -82,17 +82,17 @@ func (a *api) requestOTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidPhone):
-			writeError(w, http.StatusBadRequest, err.Error())
+			lib.WriteError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, lib.ErrOTPRequestLimited):
-			writeError(w, http.StatusTooManyRequests, "OTP request limit reached")
+			lib.WriteError(w, http.StatusTooManyRequests, "OTP request limit reached")
 		case errors.Is(err, ErrOTPDeliveryFailed):
-			writeError(w, http.StatusBadGateway, "could not send OTP")
+			lib.WriteError(w, http.StatusBadGateway, "could not send OTP")
 		default:
-			writeError(w, http.StatusInternalServerError, "could not create OTP")
+			lib.WriteError(w, http.StatusInternalServerError, "could not create OTP")
 		}
 		return
 	}
-	writeJSON(w, http.StatusAccepted, result)
+	lib.WriteJSON(w, http.StatusAccepted, result)
 }
 
 type contextKey string
@@ -104,13 +104,13 @@ func (a *api) authenticate(next http.Handler) http.Handler {
 		const prefix = "Bearer "
 		header := r.Header.Get("Authorization")
 		if !strings.HasPrefix(header, prefix) {
-			writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+			lib.WriteError(w, http.StatusUnauthorized, "missing or invalid access token")
 			return
 		}
 
 		userID, err := parseAccessToken(a.auth.jwtSecret, strings.TrimSpace(strings.TrimPrefix(header, prefix)))
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+			lib.WriteError(w, http.StatusUnauthorized, "missing or invalid access token")
 			return
 		}
 
@@ -122,21 +122,21 @@ func (a *api) authenticate(next http.Handler) http.Handler {
 func (a *api) getProfile(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(userIDContextKey).(string)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "missing or invalid access token")
+		lib.WriteError(w, http.StatusUnauthorized, "missing or invalid access token")
 		return
 	}
 
 	user, err := a.auth.store.GetUser(r.Context(), userID)
 	if err != nil {
 		if errors.Is(err, lib.ErrUserNotFound) {
-			writeError(w, http.StatusNotFound, "user not found")
+			lib.WriteError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "could not retrieve profile")
+		lib.WriteError(w, http.StatusInternalServerError, "could not retrieve profile")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, user)
+	lib.WriteJSON(w, http.StatusOK, user)
 }
 
 func (a *api) register(w http.ResponseWriter, r *http.Request) {
@@ -155,18 +155,18 @@ func (a *api) register(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidRequestID), errors.Is(err, ErrInvalidRegistration):
-			writeError(w, http.StatusBadRequest, err.Error())
+			lib.WriteError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, lib.ErrOTPNotVerified):
-			writeError(w, http.StatusConflict, "phone number has not been verified")
+			lib.WriteError(w, http.StatusConflict, "phone number has not been verified")
 		case errors.Is(err, lib.ErrPhoneRegistered):
-			writeError(w, http.StatusConflict, "phone number is already registered")
+			lib.WriteError(w, http.StatusConflict, "phone number is already registered")
 		default:
-			writeError(w, http.StatusInternalServerError, "could not register user")
+			lib.WriteError(w, http.StatusInternalServerError, "could not register user")
 		}
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, result)
+	lib.WriteJSON(w, http.StatusCreated, result)
 }
 
 func (a *api) login(w http.ResponseWriter, r *http.Request) {
@@ -178,14 +178,14 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	result, err := a.auth.Login(r.Context(), strings.TrimSpace(input.PhoneNumber), input.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			writeError(w, http.StatusUnauthorized, "invalid phone number or password")
+			lib.WriteError(w, http.StatusUnauthorized, "invalid phone number or password")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "could not log in")
+		lib.WriteError(w, http.StatusInternalServerError, "could not log in")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, result)
+	lib.WriteJSON(w, http.StatusOK, result)
 }
 
 func (a *api) resendOTP(w http.ResponseWriter, r *http.Request) {
@@ -198,24 +198,24 @@ func (a *api) resendOTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidRequestID):
-			writeError(w, http.StatusBadRequest, err.Error())
+			lib.WriteError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, lib.ErrOTPNotFound):
-			writeError(w, http.StatusNotFound, "OTP request not found")
+			lib.WriteError(w, http.StatusNotFound, "OTP request not found")
 		case errors.Is(err, lib.ErrOTPResendTooSoon):
-			writeError(w, http.StatusTooManyRequests, "wait before requesting another OTP")
+			lib.WriteError(w, http.StatusTooManyRequests, "wait before requesting another OTP")
 		case errors.Is(err, lib.ErrOTPResendLimited):
-			writeError(w, http.StatusTooManyRequests, "OTP delivery limit reached")
+			lib.WriteError(w, http.StatusTooManyRequests, "OTP delivery limit reached")
 		case errors.Is(err, lib.ErrOTPUnavailable):
-			writeError(w, http.StatusConflict, "OTP request is unavailable")
+			lib.WriteError(w, http.StatusConflict, "OTP request is unavailable")
 		case errors.Is(err, ErrOTPDeliveryFailed):
-			writeError(w, http.StatusBadGateway, "could not send OTP")
+			lib.WriteError(w, http.StatusBadGateway, "could not send OTP")
 		default:
-			writeError(w, http.StatusInternalServerError, "could not resend OTP")
+			lib.WriteError(w, http.StatusInternalServerError, "could not resend OTP")
 		}
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, result)
+	lib.WriteJSON(w, http.StatusAccepted, result)
 }
 
 func (a *api) verifyOTP(w http.ResponseWriter, r *http.Request) {
@@ -228,22 +228,22 @@ func (a *api) verifyOTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidRequestID), errors.Is(err, ErrInvalidOTPCode):
-			writeError(w, http.StatusBadRequest, err.Error())
+			lib.WriteError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, lib.ErrOTPNotFound):
-			writeError(w, http.StatusNotFound, "OTP request not found")
+			lib.WriteError(w, http.StatusNotFound, "OTP request not found")
 		case errors.Is(err, lib.ErrOTPInvalid):
-			writeError(w, http.StatusBadRequest, "invalid OTP")
+			lib.WriteError(w, http.StatusBadRequest, "invalid OTP")
 		case errors.Is(err, lib.ErrOTPAttemptsExceeded):
-			writeError(w, http.StatusTooManyRequests, "OTP verification attempts exceeded")
+			lib.WriteError(w, http.StatusTooManyRequests, "OTP verification attempts exceeded")
 		case errors.Is(err, lib.ErrOTPUnavailable):
-			writeError(w, http.StatusConflict, "OTP request is unavailable")
+			lib.WriteError(w, http.StatusConflict, "OTP request is unavailable")
 		default:
-			writeError(w, http.StatusInternalServerError, "could not verify OTP")
+			lib.WriteError(w, http.StatusInternalServerError, "could not verify OTP")
 		}
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"verified": true})
+	lib.WriteJSON(w, http.StatusOK, map[string]bool{"verified": true})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
@@ -251,22 +251,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON request")
+		lib.WriteError(w, http.StatusBadRequest, "invalid JSON request")
 		return false
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "request must contain one JSON object")
+		lib.WriteError(w, http.StatusBadRequest, "request must contain one JSON object")
 		return false
 	}
 	return true
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
 }
