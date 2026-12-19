@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"time"
 
 	"github.com/nithinK-142/signup/internal/lib"
 	"github.com/nithinK-142/signup/internal/models"
@@ -41,4 +42,31 @@ func (s *Store) FailDelivery(ctx context.Context, deliveryID string) error {
 		WHERE otp_deliveries_id::text = $1 AND delivery_status = $3
 	`, deliveryID, models.OTPDeliveryFailed, models.OTPDeliveryPending)
 	return err
+}
+
+func (s *Store) UpdateDelivery(ctx context.Context, messageID string, status models.OTPDeliveryStatus, deliveredAt time.Time) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE otp_deliveries
+		SET delivery_status = CASE
+		        WHEN delivery_status IN ($3, $4) THEN delivery_status
+		        WHEN $2 IN ($3, $4) THEN $2
+		        WHEN $2 = $5 AND delivery_status = $6 THEN $2
+		        ELSE delivery_status
+		    END,
+		    delivered_at = CASE
+		        WHEN $2 = $3 THEN COALESCE(delivered_at, $7)
+		        ELSE delivered_at
+		    END
+		WHERE sent_message_id = $1
+	`, messageID, status,
+		models.OTPDeliveryDelivered, models.OTPDeliveryFailed,
+		models.OTPDeliverySent, models.OTPDeliveryPending, deliveredAt,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return lib.ErrDeliveryNotFound
+	}
+	return nil
 }

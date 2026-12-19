@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nithinK-142/signup/internal/lib"
+	"github.com/nithinK-142/signup/internal/sent"
 )
 
 type api struct {
@@ -40,7 +41,7 @@ type loginInput struct {
 	Password    string `json:"password"`
 }
 
-func NewRouter(authService *AuthService) http.Handler {
+func NewRouter(authService *AuthService, sentWebhookSecret string) http.Handler {
 	a := &api{auth: authService}
 	mux := http.NewServeMux()
 
@@ -68,6 +69,8 @@ func NewRouter(authService *AuthService) http.Handler {
 	mux.HandleFunc("POST /api/auth/login", a.login)
 
 	mux.Handle("GET /api/user/me", a.authenticate(http.HandlerFunc(a.getProfile)))
+
+	mux.Handle("POST /webhooks/sent", sent.WebhookHandler(authService.store, sentWebhookSecret))
 
 	return mux
 }

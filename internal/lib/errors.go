@@ -24,3 +24,5 @@ var (
 	ErrPhoneRegistered = errors.New("phone number is already registered")
 	ErrUserNotFound    = errors.New("user not found")
 )
+
+var ErrDeliveryNotFound = errors.New("delivery not found")

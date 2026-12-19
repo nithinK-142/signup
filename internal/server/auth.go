@@ -17,6 +17,7 @@ import (
 	"github.com/nithinK-142/signup/internal/database"
 	"github.com/nithinK-142/signup/internal/lib"
 	"github.com/nithinK-142/signup/internal/models"
+	"github.com/nithinK-142/signup/internal/sent"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -39,7 +40,7 @@ var (
 
 type AuthService struct {
 	store     *database.Store
-	sent      *SentClient
+	sent      *sent.SentClient
 	otpPepper []byte
 	jwtSecret []byte
 }
@@ -50,8 +51,8 @@ type OTPResult struct {
 	ExpiresAt     time.Time `json:"expires_at"`
 }
 
-func NewAuthService(store *database.Store, sent *SentClient, otpPepper, jwtSecret string) *AuthService {
-	return &AuthService{store: store, sent: sent, otpPepper: []byte(otpPepper), jwtSecret: []byte(jwtSecret)}
+func NewAuthService(store *database.Store, sentClient *sent.SentClient, otpPepper, jwtSecret string) *AuthService {
+	return &AuthService{store: store, sent: sentClient, otpPepper: []byte(otpPepper), jwtSecret: []byte(jwtSecret)}
 }
 
 func (s *AuthService) RequestOTP(ctx context.Context, phoneNumber string) (OTPResult, error) {

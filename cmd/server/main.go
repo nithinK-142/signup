@@ -12,6 +12,7 @@ import (
 	"github.com/nithinK-142/signup/internal/config"
 	"github.com/nithinK-142/signup/internal/database"
 	"github.com/nithinK-142/signup/internal/logging"
+	"github.com/nithinK-142/signup/internal/sent"
 	"github.com/nithinK-142/signup/internal/server"
 	"go.uber.org/zap"
 )
@@ -39,12 +40,12 @@ func main() {
 	}
 	defer store.Close()
 
-	sender := server.NewSentClient(cfg.SentAPIKey, cfg.SentTemplateID)
+	sender := sent.NewSentClient(cfg.SentAPIKey, cfg.SentTemplateID)
 	authService := server.NewAuthService(store, sender, cfg.OTPPepper, cfg.JWTSecret)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           logging.Middleware(logger)(server.NewRouter(authService)),
+		Handler:           logging.Middleware(logger)(server.NewRouter(authService, cfg.SentWebhookSecret)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
